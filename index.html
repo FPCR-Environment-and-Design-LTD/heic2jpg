@@ -164,6 +164,11 @@
         jobs.push({ get: () => f.arrayBuffer(), out: f.name.replace(/\.(heic|heif)$/i, '.jpg'), single: true });
       }
     }
+    // Several loose images: bundle into one zip (browsers block many separate downloads).
+    if (singles.length > 1) {
+      const group = { zipName: 'heic_converted_jpg.zip', outZip: new JSZip(), names: new Set() };
+      jobs.forEach(j => { if (j.single) { j.single = false; j.group = group; } });
+    }
     const total = jobs.length;
     if (!total) { statusEl.textContent = 'No HEIC images found.'; finish(); return; }
 
@@ -188,7 +193,7 @@
         try {
           const blob = await pool.convert(await job.get());
           if (job.single) download(blob, job.out);
-          else { job.group.outZip.file(job.out, blob); groups.add(job.group); }
+          else { let n = job.out, i = 1; while (job.group.outZip.file(n)) n = job.out.replace(/\.jpg$/i, ` (${i++}).jpg`); job.group.outZip.file(n, blob); groups.add(job.group); }
         } catch (err) {
           failed.push(`${job.out}: ${err.message}`);
         }

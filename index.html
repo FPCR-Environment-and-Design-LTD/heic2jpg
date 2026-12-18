@@ -1,124 +1,224 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <title>HEIC2JPG | FPCR </title>
-    <script src="https://cdn.tailwindcss.com"></script>
-     <script src="https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.1/index.js" integrity="sha512-eEZcFEz8toxNm9+DHMf8Q3+wgZjU0no5THCktIEhCyKk3JEFhn/uUaDCXO5MP7VtvLJQ5/VcLZut7bAHQO1C8Q==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-     <link rel="icon" type="image/x-icon" href="https://www.fpcr.co.uk/wp-content/uploads/FPCR.png">
-     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.6.0/jszip.min.js"></script>
-     <meta name="viewport" content="width=device-width">
-     <meta name="description" content="Bulk HEIC2JPG Converter | No Uploading to Internet | Private and Secure"> 
+<head>
+  <meta charset="utf-8">
+  <title>HEIC2JPG | FPCR</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Bulk HEIC2JPG Converter | No Uploading to Internet | Private and Secure">
+  <link rel="icon" type="image/png" href="heic2jpg-icon.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-700">
+  <main class="max-w-2xl mx-auto px-5 py-16">
+    <h1 class="text-3xl sm:text-4xl font-semibold text-slate-900 text-center">FPCR HEIC2JPG Converter</h1>
+    <p class="mt-4 text-center leading-relaxed">
+      Drop in HEIC images or a zip of them and get JPGs back. Everything runs in your browser,
+      nothing is uploaded. Image metadata (EXIF) is not copied over.
+    </p>
 
-  </head>
+    <label id="drop" for="file"
+      class="mt-10 block cursor-pointer rounded-xl border-2 border-dashed border-slate-300 bg-white p-10 text-center transition hover:border-blue-500 hover:bg-blue-50">
+      <span class="block text-lg font-medium text-slate-800" id="dropText">Drop files here or click to choose</span>
+      <span class="block mt-1 text-sm text-slate-500">.heic / .heif files, or .zip containing them. Several at once is fine.</span>
+      <input id="file" type="file" class="hidden" multiple accept=".heic,.heif,.zip">
+    </label>
 
-  <body class="bg-white">
-    <div id="navbar-container"></div>
-
-
-<section class="text-gray-600 body-font">
-  <div class="container mx-auto flex px-5 py-24 items-center justify-center flex-col">
-    <div class="text-center lg:w-2/3 w-full">
-      <h1 class="title-font sm:text-4xl text-3xl mb-4 font-medium text-gray-900">FPCR Offline HEIC2JPG Converter</h1>
-      <p class="mb-8 leading-relaxed">To use the HEIC2JPG Converter, please submit a HEIC image file, or a zip file containing multiple HEIC images, and they will be converted to JPGs for you. All of this is done client side, there's no uploading of your images to the internet! Please note this tool does not copy image metadata over. It also may take a long time for multiple images.</p>
-      <form>
-        <input class="ml-4 inline-flex text-gray-700 bg-gray-100 border-0 py-2 px-6 focus:outline-none hover:bg-gray-200 rounded text-lg my-4" type="file" accept=".heic, .zip">
-        <button type="submit" class="inline-flex text-white bg-blue-500 border-0 py-2 px-6 focus:outline-none hover:bg-blue-600 rounded text-lg my-4">Convert</button>
-      </form>
-      <p1>Please contact Oli Everard with any issues</p1>
+    <div class="mt-6 flex justify-center">
+      <button id="go" disabled
+        class="rounded-lg bg-blue-600 px-8 py-2.5 text-lg text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">Convert</button>
     </div>
-  </div>
-</section>
+
+    <div id="progressBox" class="mt-8 hidden">
+      <div class="h-3 w-full overflow-hidden rounded-full bg-slate-200">
+        <div id="bar" class="h-3 w-0 rounded-full bg-blue-600 transition-all"></div>
+      </div>
+      <p id="status" class="mt-3 text-center text-sm"></p>
+      <p id="errors" class="mt-2 text-center text-sm text-red-600"></p>
+    </div>
+
+    <p class="mt-12 text-center text-sm text-slate-500">Works fine in a background tab. Please contact Oli Everard with any issues.</p>
+  </main>
 
 <script>
+(() => {
+  const LIBHEIF = 'https://cdn.jsdelivr.net/npm/libheif-js@1.18.2/libheif-wasm/libheif-bundle.js';
+  const QUALITY = 0.85;
+  const WORKERS = Math.max(1, Math.min(navigator.hardwareConcurrency ? navigator.hardwareConcurrency - 1 : 2, 6));
 
-  const form = document.querySelector('form');
-  const input = form.querySelector('input[type="file"]');
-  const convertButton = form.querySelector('button[type="submit"]');
-  const processingMessage = document.createElement('div');
-  processingMessage.innerText = 'Processing... This may take a while. File will download automatically. Images processed so far: 0';
-  processingMessage.style.display = 'none';
-  processingMessage.classList.add('text-blue-500');
-  form.appendChild(processingMessage);
-  
-  let imageCount = 0;
-  
-  function convertHEICtoJPG(blob) {
-  processingMessage.style.display = 'block';
-  return heic2any({
-    blob: blob,
-    toType: 'image/jpeg',
-    quality: 0.8
-  }).then((output) => {
-    const outputBlob = new Blob([output], {type: 'image/jpeg'});
-    const outputUrl = URL.createObjectURL(outputBlob);
-    const link = document.createElement('a');
-    link.href = outputUrl;
-    link.download = blob.name.replace(/\.heic$/i, '.jpg');
-    link.click();
-    imageCount++;
-    updateProcessingMessage();
-  });
-}
+  // Worker source: decode with libheif (wasm), encode with OffscreenCanvas. Workers are not throttled
+  // in background tabs the way main-thread timers/canvas work is.
+  const workerSrc = `
+    importScripts(${JSON.stringify(LIBHEIF)});
+    const lib = (typeof libheif === 'function') ? libheif() : (self.libheif && self.libheif.HeifDecoder ? self.libheif : libheif());
+    const ready = Promise.resolve(lib);
+    self.onmessage = async (e) => {
+      const { id, buffer, quality } = e.data;
+      try {
+        const L = await ready;
+        const decoder = new L.HeifDecoder();
+        const imgs = decoder.decode(new Uint8Array(buffer));
+        if (!imgs || !imgs.length) throw new Error('No image found in file');
+        const img = imgs[0];
+        const w = img.get_width(), h = img.get_height();
+        const data = new Uint8ClampedArray(w * h * 4);
+        const imageData = { data, width: w, height: h };
+        await new Promise((res, rej) => img.display(imageData, r => r ? res() : rej(new Error('Decode failed'))));
+        const canvas = new OffscreenCanvas(w, h);
+        canvas.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
+        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+        self.postMessage({ id, blob });
+      } catch (err) {
+        self.postMessage({ id, error: String(err && err.message || err) });
+      }
+    };`;
+  const workerUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
 
-function updateProcessingMessage() {
-  processingMessage.innerText = `Processing... This may take a while. File will download automatically. Images processed so far: ${imageCount}`;
-  if (imageCount > 0) {
-    processingMessage.style.display = 'block';
-  } else {
-    processingMessage.style.display = 'none';
+  const $ = id => document.getElementById(id);
+  const input = $('file'), go = $('go'), drop = $('drop'), dropText = $('dropText');
+  const box = $('progressBox'), bar = $('bar'), statusEl = $('status'), errorsEl = $('errors');
+  let files = [];
+  let wakeLock = null;
+
+  function setFiles(list) {
+    files = [...list].filter(f => /\.(heic|heif|zip)$/i.test(f.name));
+    go.disabled = !files.length;
+    dropText.textContent = files.length
+      ? files.length === 1 ? files[0].name : files.length + ' files selected'
+      : 'Drop files here or click to choose';
   }
-}
+  input.addEventListener('change', () => setFiles(input.files));
+  ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('border-blue-500', 'bg-blue-50'); }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('border-blue-500', 'bg-blue-50'); }));
+  drop.addEventListener('drop', e => setFiles(e.dataTransfer.files));
 
-  
-  function convertZipToJPG(zipFile) {
-    processingMessage.style.display = 'block';
-    return JSZip.loadAsync(zipFile).then(async (zip) => {
-      const jpgZip = new JSZip();
-  
-      await Promise.all(Object.keys(zip.files).map(async (filename) => {
-        const file = zip.files[filename];
-        if (!file.dir && (file.name.endsWith('.heic') || file.name.endsWith('.HEIC'))) {
-          const output = await heic2any({
-            blob: await file.async('blob'),
-            toType: 'image/jpeg',
-            quality: 0.8
-          });
-          jpgZip.file(file.name.replace(/\.heic$/i, '.jpg'), output);
-          imageCount++;
-          updateProcessingMessage();
-        }
-      }), imageCount = 0);
-  
-      const jpgZipBlob = await jpgZip.generateAsync({type:"blob"});
-      const jpgZipUrl = URL.createObjectURL(jpgZipBlob);
-      const link = document.createElement('a');
-      link.href = jpgZipUrl;
-      link.download = zipFile.name.replace(/\.zip$/i, '_jpg.zip');
-      link.click();
-      processingMessage.innerText = `Processing... This may take a while. File will download automatically. Images processed so far: ${imageCount}`;
-      processingMessage.style.display = 'none';
-    });
-  }
-  
-  convertButton.addEventListener('click', async (event) => {
-    event.preventDefault();
-    const file = input.files[0];
-    if (!file) return;
-    if (file.name.endsWith('.heic')) {
-      await convertHEICtoJPG(file);
-    } else if (file.name.endsWith('.zip')) {
-      await convertZipToJPG(file);
+  // Pool of workers, job queue
+  function makePool(n) {
+    const workers = [], idle = [], pending = new Map(), queue = [];
+    let nextId = 0;
+    const pump = () => {
+      while (idle.length && queue.length) {
+        const w = idle.pop(), job = queue.shift();
+        w._job = job.id;
+        w.postMessage({ id: job.id, buffer: job.buffer, quality: QUALITY }, [job.buffer]);
+      }
+    };
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(workerUrl);
+      w.onmessage = e => {
+        const p = pending.get(e.data.id);
+        pending.delete(e.data.id);
+        idle.push(w);
+        e.data.error ? p.reject(new Error(e.data.error)) : p.resolve(e.data.blob);
+        pump();
+      };
+      w.onerror = e => {
+        const p = pending.get(w._job);
+        pending.delete(w._job);
+        if (p) p.reject(new Error(e.message || 'Worker failed to load'));
+        idle.push(w); pump();
+      };
+      workers.push(w); idle.push(w);
     }
-  });
-  
-  input.addEventListener('change', () => {
-    convertButton.disabled = !input.value;
-  });
-  
-  </script>
-  
+    return {
+      convert(buffer) {
+        return new Promise((resolve, reject) => {
+          const id = nextId++;
+          pending.set(id, { resolve, reject });
+          queue.push({ id, buffer });
+          pump();
+        });
+      },
+      close() { workers.forEach(w => w.terminate()); }
+    };
+  }
 
-    </body>
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
 
+  async function run() {
+    go.disabled = true; input.disabled = true;
+    box.classList.remove('hidden');
+    errorsEl.textContent = '';
+    statusEl.textContent = 'Reading files…';
+    bar.style.width = '0%';
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
+
+    // Gather work: [{name, getBuffer, outName}] and remember which zip they came from
+    const jobs = [];
+    const singles = [];
+    for (const f of files) {
+      if (/\.zip$/i.test(f.name)) {
+        const zip = await JSZip.loadAsync(f);
+        const entries = Object.values(zip.files).filter(z => !z.dir && /\.(heic|heif)$/i.test(z.name) && !/(^|\/)(__MACOSX|\._)/.test(z.name));
+        const outZip = new JSZip();
+        const group = { zipName: f.name.replace(/\.zip$/i, '_jpg.zip'), outZip, total: entries.length, done: 0 };
+        entries.forEach(z => jobs.push({ get: () => z.async('arraybuffer'), out: z.name.replace(/\.(heic|heif)$/i, '.jpg'), group }));
+      } else {
+        singles.push(f);
+        jobs.push({ get: () => f.arrayBuffer(), out: f.name.replace(/\.(heic|heif)$/i, '.jpg'), single: true });
+      }
+    }
+    const total = jobs.length;
+    if (!total) { statusEl.textContent = 'No HEIC images found.'; finish(); return; }
+
+    const pool = makePool(Math.min(WORKERS, total));
+    let done = 0, failed = [];
+    const startedAt = performance.now();
+    const update = () => {
+      bar.style.width = (done / total * 100) + '%';
+      const secs = (performance.now() - startedAt) / 1000;
+      const eta = done ? Math.round(secs / done * (total - done)) : null;
+      statusEl.textContent = `Converted ${done} of ${total}` + (eta !== null && done < total ? ` · about ${eta}s left` : '');
+      document.title = `(${done}/${total}) HEIC2JPG | FPCR`;
+    };
+    update();
+
+    const groups = new Set();
+    // Limit how many raw buffers are in flight to keep memory sane.
+    let cursor = 0;
+    const lane = async () => {
+      while (cursor < jobs.length) {
+        const job = jobs[cursor++];
+        try {
+          const blob = await pool.convert(await job.get());
+          if (job.single) download(blob, job.out);
+          else { job.group.outZip.file(job.out, blob); groups.add(job.group); }
+        } catch (err) {
+          failed.push(`${job.out}: ${err.message}`);
+        }
+        done++; update();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(WORKERS * 2, total) }, lane));
+    pool.close();
+
+    for (const g of groups) {
+      statusEl.textContent = 'Zipping…';
+      const blob = await g.outZip.generateAsync({ type: 'blob', compression: 'STORE' });
+      download(blob, g.zipName);
+    }
+    const secs = ((performance.now() - startedAt) / 1000).toFixed(1);
+    statusEl.textContent = `Done: ${total - failed.length} of ${total} converted in ${secs}s.`;
+    if (failed.length) errorsEl.textContent = 'Failed: ' + failed.join('; ');
+    finish();
+  }
+
+  function finish() {
+    document.title = 'HEIC2JPG | FPCR';
+    wakeLock?.release?.().catch(() => {}); wakeLock = null;
+    input.disabled = false; go.disabled = !files.length;
+  }
+
+  go.addEventListener('click', () => run().catch(err => {
+    errorsEl.textContent = 'Error: ' + err.message; finish();
+  }));
+})();
+</script>
+</body>
 </html>
-  
